@@ -306,22 +306,34 @@ html.embed button { padding:12px 15px; }
     return ok && data ? data.number : "—";
   }
 
-  $("create").addEventListener("click", async () => {
+  async function createProject(allowDuplicate) {
     const dealership = deal.value.trim();
     const project = $("project").value.trim();
     if (!dealership || !project) { alert("Please enter a dealership and project name."); return; }
     setRunning(true);
     clearLog();
     addLog("Starting project creation…");
+    const payload = { dealership: dealership, projectName: project };
+    if (allowDuplicate) payload.allowDuplicate = true;
     const { ok, status, data } = await api("ops-create-project", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dealership: dealership, projectName: project }),
+      body: JSON.stringify(payload),
     });
     if (status === 401 || status === 403) { location.href = "/ops"; return; }
     if (!ok && !(data && data.result)) { setRunning(false); addLog("ERROR: " + ((data && data.error) || "Unknown error"), "err"); return; }
+    const dup = data && data.result && data.result.duplicate;
+    if (dup) {      // same dealership + name + date already exists: nothing was created, ask first
+      setRunning(false);
+      addLog("WARNING: " + data.result.message, "err");
+      if (dup.inFlight) return;      // another window is creating it right now
+      if (confirm(data.result.message + "\n\nCreate another one anyway?")) createProject(true);
+      else addLog("Nothing was created.");
+      return;
+    }
     for (const line of (data.log || (data.result && data.result.log) || [])) { addLog(line); await sleep(220); }
     window.onResult(data.result);
-  });
+  }
+  $("create").addEventListener("click", () => createProject(false));
   $("refresh").addEventListener("click", async () => {
     $("number").value = await refreshNumber();
   });
