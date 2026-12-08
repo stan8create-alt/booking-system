@@ -121,17 +121,25 @@ async function getRev(store) {
   return (r && r.rev) || '0';
 }
 /* Runs compute() only when a project changed since it last ran; otherwise returns the saved answer.
-   A saved answer is also thrown away after CACHE_MAX_AGE_MS. Storage reads can lag a few seconds behind a
-   write, so a scan made right after a change can miss that change yet be saved under the new marker; without
-   an expiry that wrong answer would then be served until the next change (a project waiting for a Mac was
-   never handed to it). With it, a wrong answer fixes itself within 10 minutes. */
+   Storage reads can lag a few seconds behind a write, so a scan made right after a change can miss that
+   change yet be saved under the new marker (a project waiting for a Mac was then never handed to it until
+   something else changed). Two safeguards: an answer computed within LAG_WINDOW_MS of the last change (the
+   marker carries its own time) is kept for only LAG_RECHECK_MS, so the next check re-reads once storage has
+   caught up; and every saved answer expires after CACHE_MAX_AGE_MS in any case. */
 const CACHE_MAX_AGE_MS = 10 * 60 * 1000;
+const LAG_WINDOW_MS = 90 * 1000;
+const LAG_RECHECK_MS = 20 * 1000;
+function revTime(rev) {         // settings/rev is Date.now() in base 36 followed by 4 random characters
+  const t = parseInt(String(rev).slice(0, -4), 36);
+  return Number.isFinite(t) ? t : 0;
+}
 async function cached(store, name, compute) {
   const rev = await getRev(store);      // read before computing, so a change during the scan is picked up next time
   const c = await store.get(`cache/${name}`, { type: 'json' }).catch(() => null);
-  if (c && c.rev === rev && Date.now() - (c.at || 0) < CACHE_MAX_AGE_MS) return c.value;
+  if (c && c.rev === rev && Date.now() - (c.at || 0) < (c.ttl || CACHE_MAX_AGE_MS)) return c.value;
   const value = await compute();
-  await store.setJSON(`cache/${name}`, { rev, at: Date.now(), value }).catch(() => {});
+  const soonAfterChange = Date.now() - revTime(rev) < LAG_WINDOW_MS;
+  await store.setJSON(`cache/${name}`, { rev, at: Date.now(), ttl: soonAfterChange ? LAG_RECHECK_MS : CACHE_MAX_AGE_MS, value }).catch(() => {});
   return value;
 }
 
