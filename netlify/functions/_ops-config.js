@@ -36,7 +36,7 @@ const MONDAY_ITEM_IDS = {
 };
 
 const BRAND_TO_DEALERSHIPS = {
-  'Acura': ['Erin Mills Acura', 'Maple Acura'],
+  'Acura': ['Erin Mills Acura', 'Maple Acura', 'Oakville Acura'],
   'Chrysler': ['Stouffville Chrysler'],
   'Genesis': ['Genesis Maple'],
   'Honda': ['Honda 7', 'Maple Honda'],
@@ -50,6 +50,16 @@ const BRAND_TO_DEALERSHIPS = {
   'Toyota': ['Maple Toyota', 'Woodbridge Toyota'],
   'VW': ['Maple VW', 'Martin Grove VW', 'Mississauga VW', 'Stouffville VW'],
   'Zanchin': ['Zanchin'],
+};
+
+/* Other ways of typing a dealership that should land on the same one. Exact matches only (they are
+   not used for the closest-name guess), so they cannot change how misspellings of other dealerships match. */
+const ALIASES = {
+  'acura of oakville': 'Oakville Acura',
+  'acura oakville': 'Oakville Acura',
+  // Without these, the closest-name guess sends "VW Mississauga" to MB Mississauga and "Mississauga MB" to Mississauga VW.
+  'vw mississauga': 'Mississauga VW',
+  'mississauga mb': 'MB Mississauga',
 };
 
 const DEALERSHIP_LOOKUP = {};
@@ -81,6 +91,7 @@ function matchRatio(a, b) {
 function resolveDealership(input) {
   const typed = String(input || '').trim().toLowerCase();
   if (DEALERSHIP_LOOKUP[typed]) return { ...DEALERSHIP_LOOKUP[typed], note: null };
+  if (ALIASES[typed]) return { ...DEALERSHIP_LOOKUP[ALIASES[typed].toLowerCase()], note: null };
   let best = null, bestScore = 0;
   for (const key of Object.keys(DEALERSHIP_LOOKUP)) {
     const score = matchRatio(key, typed);

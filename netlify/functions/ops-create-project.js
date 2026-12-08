@@ -28,6 +28,31 @@ function todayToronto() {
 
 const fail = (message, log, status = 200) => U.json(status, { result: { ok: false, message, log } });
 
+/* Duplicate warning. Same dealership + same project name + same date as a project that already exists means
+   somebody is about to create it twice. The newest projects are enough to look at (a duplicate is made within
+   seconds or minutes), so this reads ~40 records, and only when a project is being created. Warn only: the
+   page asks and can send the request again with allowDuplicate. If this check itself fails, creation goes on. */
+const DUP_LOOK_BACK = 40;
+const LOCK_MS = 2 * 60 * 1000;
+const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+const numberOf = (key) => parseInt(String(key).replace(/^projects\//, ''), 10) || 0;
+
+async function findDuplicate(store, dealership, projectName, date) {
+  const { blobs } = await store.list({ prefix: 'projects/' });
+  const keys = blobs.map(b => b.key).sort((a, b) => numberOf(b) - numberOf(a)).slice(0, DUP_LOOK_BACK);
+  const want = norm(projectName);
+  const recent = await Promise.all(keys.map(k => store.get(k, { type: 'json' })));
+  return recent.find(p => p && p.date === date && p.dealership === dealership && norm(p.name) === want) || null;
+}
+
+const duplicateResult = (dealership, projectName, existing, log) => ({
+  ok: false, log,
+  duplicate: existing ? { number: existing.number, inFlight: false } : { number: null, inFlight: true },
+  message: existing
+    ? `A project for ${dealership} called "${projectName}" was already created today (#${existing.number}). Nothing was created.`
+    : `A project for ${dealership} called "${projectName}" is being created right now (another window?). Nothing was created.`,
+});
+
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') return U.json(405, { error: 'Method Not Allowed' });
   const { session, response } = U.requireSession(event, ['admin']);
@@ -47,6 +72,24 @@ exports.handler = async (event) => {
   const store = U.opsStore(event);
   if (!store) return fail('Storage unavailable.', log, 503);
 
+  const date = todayToronto();
+  let lockKey = null;
+  if (!body.allowDuplicate) {
+    try {
+      const existing = await findDuplicate(store, match.dealership, projectName, date);
+      if (existing) return U.json(200, { result: duplicateResult(match.dealership, projectName, existing, log) });
+      if (live) {       // a second window sending the same thing while the first is still working (Dropbox takes a few seconds)
+        lockKey = `locks/create-${encodeURIComponent(`${date}|${match.dealership}|${norm(projectName)}`)}`;
+        const lock = await store.get(lockKey, { type: 'json' });
+        if (lock && Date.now() - lock.at < LOCK_MS) { lockKey = null; return U.json(200, { result: duplicateResult(match.dealership, projectName, null, log) }); }
+        await store.setJSON(lockKey, { at: Date.now() });
+      }
+    } catch (e) {
+      console.error('[ops-create-project] duplicate check skipped:', e.message);   // never the reason a project can't be made
+      lockKey = null;
+    }
+  }
+
   let claimed = null;
   try {
     let number;
@@ -58,7 +101,6 @@ exports.handler = async (event) => {
       number = await D.peekNextNumber(); // dry run: show the number, don't take it
     }
 
-    const date = todayToronto();
     const folder = `${number}_${match.dealership}_${projectName}_${date}_${SUFFIX}`;
     const base = match.brand === 'Zanchin'
       ? `${D.root()}/Zanchin/${folder}`
@@ -109,5 +151,7 @@ exports.handler = async (event) => {
     if (claimed != null) await D.releaseNumber(claimed);
     const known = e instanceof D.DropboxError && (e.status === 409 || /not configured|OPS_COUNTER_SEED/.test(e.message));
     return fail(known ? e.message : 'Could not create the project. No number was used — try again.', log);
+  } finally {
+    if (lockKey) { try { await store.delete(lockKey); } catch { /* it expires by itself after 2 minutes */ } }
   }
 };
