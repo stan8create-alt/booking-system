@@ -133,9 +133,9 @@ function revTime(rev) {         // settings/rev is Date.now() in base 36 followe
   const t = parseInt(String(rev).slice(0, -4), 36);
   return Number.isFinite(t) ? t : 0;
 }
-async function cached(store, name, compute) {
+async function cached(store, name, compute, { fresh = false } = {}) {   // fresh: skip the saved answer (a person pressed "Check now")
   const rev = await getRev(store);      // read before computing, so a change during the scan is picked up next time
-  const c = await store.get(`cache/${name}`, { type: 'json' }).catch(() => null);
+  const c = fresh ? null : await store.get(`cache/${name}`, { type: 'json' }).catch(() => null);
   if (c && c.rev === rev && Date.now() - (c.at || 0) < (c.ttl || CACHE_MAX_AGE_MS)) return c.value;
   const value = await compute();
   const soonAfterChange = Date.now() - revTime(rev) < LAG_WINDOW_MS;

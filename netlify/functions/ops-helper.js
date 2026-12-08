@@ -43,7 +43,7 @@ exports.handler = async (event) => {
         if (p && p.localMirror && p.localMirror.status === 'pending') found.push({ number: p.number, folder: p.folder, machine: p.localMirror.machine });
       }
       return found;
-    });
+    }, { fresh: body.fresh === true });
     return U.json(200, { machine, pending: all.filter(p => p.machine === machine).map(({ number, folder }) => ({ number, folder })) });
   }
 
