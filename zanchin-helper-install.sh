@@ -261,13 +261,14 @@ def build_project(cfg, root, folder):
     return project, lr_ok
 
 
-def run_once(cfg):
+def run_once(cfg, fresh=False):
+    """fresh=True (Check now, --once, the self-check): the hub re-reads its records instead of answering from its saved list."""
     root = find_drive_root(cfg)
     if root is None:
         log("Drive not connected (marker folder {} not found); will keep waiting.".format(cfg["marker"]))
         set_status("drive_offline", "Zanchin 12 is not connected")
         return
-    pending = api(cfg, {"action": "pending"}).get("pending", [])
+    pending = api(cfg, dict({"action": "pending"}, **({"fresh": True} if fresh else {}))).get("pending", [])
     failed = 0
     for item in pending:
         number, folder = str(item.get("number")), str(item.get("folder"))
@@ -304,7 +305,7 @@ def selftest():
         line(False, "Config problem at {} ({})".format(CONFIG_PATH, e))
         return False
     try:
-        res = api(cfg, {"action": "pending"})
+        res = api(cfg, {"action": "pending", "fresh": True})
         n = len(res.get("pending", []))
         line(True, "Hub accepted this Mac as '{}' ({} project(s) waiting for it)".format(res.get("machine"), n))
     except urllib.error.HTTPError as e:
@@ -358,7 +359,7 @@ def main():
         else:
             paused_logged = False
             try:
-                run_once(cfg)
+                run_once(cfg, fresh=forced or once)
             except urllib.error.HTTPError as e:
                 log("Hub said {} {}".format(e.code, "(check the token)" if e.code == 401 else ""))
                 set_status("auth_error" if e.code == 401 else "hub_unreachable",
