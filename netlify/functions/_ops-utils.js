@@ -120,13 +120,18 @@ async function getRev(store) {
   const r = await store.get(REV_KEY, { type: 'json' }).catch(() => null);
   return (r && r.rev) || '0';
 }
-/* Runs compute() only when a project changed since it last ran; otherwise returns the saved answer. */
+/* Runs compute() only when a project changed since it last ran; otherwise returns the saved answer.
+   A saved answer is also thrown away after CACHE_MAX_AGE_MS. Storage reads can lag a few seconds behind a
+   write, so a scan made right after a change can miss that change yet be saved under the new marker; without
+   an expiry that wrong answer would then be served until the next change (a project waiting for a Mac was
+   never handed to it). With it, a wrong answer fixes itself within 10 minutes. */
+const CACHE_MAX_AGE_MS = 10 * 60 * 1000;
 async function cached(store, name, compute) {
   const rev = await getRev(store);      // read before computing, so a change during the scan is picked up next time
   const c = await store.get(`cache/${name}`, { type: 'json' }).catch(() => null);
-  if (c && c.rev === rev) return c.value;
+  if (c && c.rev === rev && Date.now() - (c.at || 0) < CACHE_MAX_AGE_MS) return c.value;
   const value = await compute();
-  await store.setJSON(`cache/${name}`, { rev, value }).catch(() => {});
+  await store.setJSON(`cache/${name}`, { rev, at: Date.now(), value }).catch(() => {});
   return value;
 }
 
