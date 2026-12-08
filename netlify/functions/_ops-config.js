@@ -12,6 +12,7 @@ const MONDAY_ITEM_IDS = {
   'Prima Mazda': 7105030611,
   'Maple Acura': 7118667159,
   'Erin Mills Acura': 18389260844,
+  'Oakville Acura': 13745432297,
   'Maple Toyota': 7118669307,
   'Woodbridge Toyota': 7118670101,
   'LOV': 7118671285,
